@@ -26,7 +26,9 @@ every incoming request.
    either way, summarizing what was understood and confirming their
    request was received.
 
-## Workflow diagram## Tech stack
+## Workflow diagram
+
+## Tech stack
 
 - **n8n** — workflow orchestration
 - **Groq API** — AI-powered message classification
@@ -47,5 +49,4 @@ automated response) can be adapted for:
 
 ## Files
 
-- `Support Ticket Triage (Webhook → OpenAI → Slack-DB → Gmail).json` —
-  importable n8n workflow file
+- [workflow.json](workflow.json) — importable n8n workflow file
