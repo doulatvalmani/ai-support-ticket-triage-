@@ -5,6 +5,8 @@ validates them, classifies them using AI, and routes them appropriately —
 eliminating the need for someone to manually read, sort, and respond to
 every incoming request.
 
+![Workflow Diagram](workflow-diagram.png)
+
 ## What it does
 
 1. **Webhook intake** — receives customer submissions (name, email, message)
