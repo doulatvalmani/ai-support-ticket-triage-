@@ -1,0 +1,564 @@
+{
+  "name": "Support Ticket Triage (Webhook → OpenAI → Slack/DB → Gmail)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "customer-form",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "f5e2c5b2-1d16-4489-ad00-35619dc0ec18",
+      "name": "Webhook (Customer Form)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -2336,
+        -64
+      ],
+      "webhookId": "customer-form-intake"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\nconst name = (body.name || '').trim();\nconst email = (body.email || '').trim();\nconst message = (body.message || '').trim();\n\nconst emailRegex = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;\n\nconst errors = [];\nif (!name) errors.push('Missing name');\nif (!email || !emailRegex.test(email)) errors.push('Invalid or missing email');\nif (!message) errors.push('Missing message');\n\nreturn [{\n  json: {\n    name,\n    email,\n    message,\n    isValid: errors.length === 0,\n    errors\n  }\n}];"
+      },
+      "id": "ca1d73d3-66b6-47b8-a748-0aebdf34ada4",
+      "name": "Validate Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2112,
+        -64
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "valid-check",
+              "leftValue": "={{ $json.isValid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d3937ccb-fda1-4fd8-9539-6f4e254ae117",
+      "name": "IF Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -1920,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const prev = $('Validate Input').first().json;\nlet aiText = $input.first().json.message?.content || $input.first().json.text || $input.first().json.output || '';\n\nif (typeof aiText === 'object') {\n  aiText = JSON.stringify(aiText);\n}\n\naiText = aiText.replace(/```json/g, '').replace(/```/g, '').trim();\n\nlet parsed;\ntry {\n  parsed = JSON.parse(aiText);\n} catch (e) {\n  parsed = { language: 'en', summary: prev.message.slice(0, 200), urgency: 'medium', department: 'general' };\n}\n\nreturn [{\n  json: {\n    name: prev.name,\n    email: prev.email,\n    message: prev.message,\n    language: parsed.language || 'en',\n    summary: parsed.summary || '',\n    urgency: (parsed.urgency || 'medium').toLowerCase(),\n    department: (parsed.department || 'general').toLowerCase()\n  }\n}];"
+      },
+      "id": "f53ee82d-4a8f-4a7c-a79b-d7cd6f111a4c",
+      "name": "Parse OpenAI Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1088,
+        -144
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "urgent-check",
+              "leftValue": "={{ $json.urgency }}",
+              "rightValue": "high",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "e46f94ef-c76c-45fd-abcf-4947b9786bb3",
+      "name": "IF Urgent?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -864,
+        -144
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "new-channel",
+          "mode": "name"
+        },
+        "text": "={{ '🚨 *Urgent ticket* — ' + $json.department.toUpperCase() + '\\n*From:* ' + $json.name + ' (' + $json.email + ')\\n*Language:* ' + $json.language + '\\n*Summary:* ' + $json.summary + '\\n*Full message:* ' + $json.message }}",
+        "otherOptions": {}
+      },
+      "id": "41273303-aac7-47ee-83b9-62cb82c26ce0",
+      "name": "Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        -640,
+        -240
+      ],
+      "webhookId": "bc871bdf-f5d5-46bb-9417-63c000c1298c",
+      "credentials": {
+        "slackApi": {
+          "id": "8zkCOrL9eSIBzVEl",
+          "name": "Slack account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "value": "public",
+          "mode": "list"
+        },
+        "table": {
+          "__rl": true,
+          "value": "support_tickets",
+          "mode": "list"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "name": "={{ $json.name }}",
+            "email": "={{ $json.email }}",
+            "message": "={{ $json.message }}",
+            "language": "={{ $json.language }}",
+            "summary": "={{ $json.summary }}",
+            "urgency": "={{ $json.urgency }}",
+            "department": "={{ $json.department }}",
+            "status": "open"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "message",
+              "displayName": "message",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "language",
+              "displayName": "language",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "summary",
+              "displayName": "summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "urgency",
+              "displayName": "urgency",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "department",
+              "displayName": "department",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "updated_at",
+              "displayName": "updated_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "a0fcc1b9-54a2-4a5d-ae0e-46726f84e377",
+      "name": "Database",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        -640,
+        -48
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "UmkIOqrjDq5Xz5Z6",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "14fddc60-e13f-427d-a0ff-e56bf979c016",
+      "name": "Merge",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        -432,
+        -144
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "Re: Your support request — we've got it",
+        "message": "={{ 'Hi ' + $json.name + ',\\n\\nThanks for reaching out. Here\\'s a quick summary of what we understood:\\n\\n' + $json.summary + '\\n\\nOur ' + $json.department + ' team has this ' + ($json.urgency === 'high' ? 'as a priority and will respond shortly.' : 'and will get back to you soon.') + '\\n\\nBest,\\nSupport Team' }}",
+        "options": {}
+      },
+      "id": "095c9195-14c4-4601-90c2-5ababb50f8a2",
+      "name": "Gmail Reply",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        -208,
+        -144
+      ],
+      "webhookId": "e9adeb0a-4259-4a08-a0a0-8f9b0d10d5d5",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "PHgg2FnQrZbuEgeZ",
+          "name": "Gmail OAuth2 API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "llama-3.1-8b-instant",
+          "mode": "list"
+        },
+        "responses": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a support ticket triage assistant. Given a customer's message, respond ONLY with strict JSON (no markdown, no commentary) in this exact shape:\n{\n  \"language\": \"ISO 639-1 code of the message's language\",\n  \"summary\": \"one or two sentence summary of the issue\",\n  \"urgency\": \"high\" | \"medium\" | \"low\",\n  \"department\": \"billing\" | \"technical\" | \"general\"\n}\nMark urgency as high only for account lockouts, payment failures, data loss, security issues, or anything blocking the customer from using the product right now."
+            },
+            {
+              "content": "=Customer name: {{ $json.name }}\nEmail: {{ $json.email }}\nMessage: {{ $json.message }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {
+          "store": false,
+          "temperature": 0.2
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        -1536,
+        -256
+      ],
+      "id": "d59462eb-e66b-4414-b15e-7b537e0c5f86",
+      "name": "Message a model",
+      "credentials": {
+        "openAiApi": {
+          "id": "FYsgtQh1Rhh763du",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e9115f8e-6474-4ab0-a4bb-472a2737966a",
+              "name": "status",
+              "value": "error",
+              "type": "string"
+            },
+            {
+              "id": "63d9ecfa-5454-4296-9a25-df8171fa173e",
+              "name": "errors",
+              "value": "={{ $json.errors }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -1712,
+        16
+      ],
+      "id": "f4636e33-d9d7-4de7-89dd-6f13d55aac0e",
+      "name": "Edit Fields"
+    }
+  ],
+  "pinData": {
+    "Webhook (Customer Form)": [
+      {
+        "json": {
+          "headers": {
+            "host": "papuu.app.n8n.cloud",
+            "user-agent": "curl/8.13.0",
+            "content-length": "121",
+            "accept": "*/*",
+            "accept-encoding": "gzip, br",
+            "cdn-loop": "cloudflare; loops=1; subreqs=1",
+            "cf-connecting-ip": "2400:adc3:142:4100:6e48:a6ff:fefc:e1e2",
+            "cf-ew-via": "15",
+            "cf-ipcountry": "PK",
+            "cf-ray": "a1cf965befe2727e-KHI",
+            "cf-visitor": "{\"scheme\":\"https\"}",
+            "cf-worker": "n8n.cloud",
+            "content-type": "application/json",
+            "x-forwarded-for": "2400:adc3:142:4100:6e48:a6ff:fefc:e1e2, 172.68.249.155",
+            "x-forwarded-host": "papuu.app.n8n.cloud",
+            "x-forwarded-port": "443",
+            "x-forwarded-proto": "https",
+            "x-forwarded-server": "traefik-prod-users-swc-25-667d977865-s6stv",
+            "x-is-trusted": "yes",
+            "x-real-ip": "2400:adc3:142:4100:6e48:a6ff:fefc:e1e2"
+          },
+          "params": {},
+          "query": {},
+          "body": {
+            "name": "Test User",
+            "email": "doulatvalmani@gmail.com",
+            "message": "My payment failed and I cannot access my account!"
+          },
+          "webhookUrl": "https://papuu.app.n8n.cloud/webhook-test/customer-form",
+          "executionMode": "test"
+        },
+        "pairedItem": {
+          "item": 0
+        }
+      }
+    ]
+  },
+  "connections": {
+    "Webhook (Customer Form)": {
+      "main": [
+        [
+          {
+            "node": "Validate Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Input": {
+      "main": [
+        [
+          {
+            "node": "IF Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Valid?": {
+      "main": [
+        [
+          {
+            "node": "Message a model",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse OpenAI Output": {
+      "main": [
+        [
+          {
+            "node": "IF Urgent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Urgent?": {
+      "main": [
+        [
+          {
+            "node": "Slack",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Database",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Database": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Gmail Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model": {
+      "main": [
+        [
+          {
+            "node": "Parse OpenAI Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "6bff1299-3913-4fb1-9862-d98470cb9cf3",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "40165b84db4f8a03640bd8b121d20e46f229a92d6a37651d6c799691047a37d1"
+  },
+  "nodeGroups": [],
+  "id": "8rVJT5GEcUl8zXqF",
+  "tags": []
+}
